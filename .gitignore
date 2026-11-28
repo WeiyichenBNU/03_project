@@ -3,3 +3,8 @@ __pycache__/
 *.pyc
 .DS_Store
 *.egg-info/
+
+# 课程材料与分组表：不入库（版权 / 隐私）
+project_.pdf
+_pygame.pdf
+groups.xlsx
