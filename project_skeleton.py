@@ -106,10 +106,97 @@ def best_move(state, color):
         You can write between the two rows of #.
     """
     ###########################################################################
+    board, horizontal, vertical = state
+    deadline = time.perf_counter() + getattr(best_move, "budget", 0.20)
+    stride = board.shape[1] + 1
 
-    r = np.random.randint(NUM_OF_ROWS) # a sample which
-    c = np.random.randint(NUM_OF_COLS) # you can remove
+    def bits(array):
+        # One extra zero column separates successive rows in all four directions.
+        padded = np.pad(array, ((0, 0), (0, 1)))
+        packed = np.packbits(padded, bitorder="little")
+        return int.from_bytes(packed.tobytes(), "little")
 
+    directions = (
+        (1, bits(np.pad(horizontal, ((0, 0), (0, 1))))),
+        (stride, bits(np.pad(vertical, ((0, 1), (0, 0))))),
+        (stride - 1, -1),
+        (stride + 1, -1),
+    )
+
+    def wins(stones):
+        for shift, edges in directions:
+            starts = stones
+            for _ in range(4):
+                starts = stones & edges & (starts >> shift)
+            # For any six, both of its five-stone windows have an extension.
+            six = stones & edges & (starts >> shift)
+            if starts & ~(six | (six << shift)):
+                return True
+        return False
+
+    class Node:
+        def __init__(self, own, other, turn, moves):
+            self.own = own
+            self.other = other
+            self.turn = turn
+            self.untried = moves.copy()
+            np.random.shuffle(self.untried)
+            self.children = {}
+            self.visits = 0
+            self.wins = 0
+
+        def expand(self):
+            move = self.untried.pop()
+            played = self.own | move
+            remaining = self.untried + list(self.children)
+            child = Node(self.other, played, -self.turn, remaining)
+            self.children[move] = child
+            return child
+
+        def select(self):
+            exploration = 2 * np.log(self.visits)
+            def score(child):
+                return child.wins / child.visits + np.sqrt(exploration / child.visits)
+            return max(self.children.values(), key=score)
+
+        def simulate(self):
+            own, other, turn = self.own, self.other, self.turn
+            remaining = self.untried + list(self.children)
+            np.random.shuffle(remaining)
+            for move in remaining:
+                own |= move
+                if wins(own):
+                    return turn
+                own, other, turn = other, own, -turn
+            return -1  # The tournament awards a full-board draw to White.
+
+        def iterate(self):
+            node = self
+            path = [node]
+            while not wins(node.other) and not node.untried and node.children:
+                node = node.select()
+                path.append(node)
+            if not wins(node.other) and node.untried:
+                node = node.expand()
+                path.append(node)
+            winner = -node.turn if wins(node.other) else node.simulate()
+            for ancestor in path:
+                ancestor.visits += 1
+                ancestor.wins += winner == -ancestor.turn
+
+    coords = {1 << (int(r) * stride + int(c)): (int(r), int(c))
+              for r, c in np.argwhere(board == 0)}
+    root = Node(bits(board == color), bits(board == -color), color, list(coords))
+    while True:
+        root.iterate()
+        if time.perf_counter() >= deadline:
+            break
+    choice = max(root.children, key=lambda move: root.children[move].visits)
+    observer = getattr(best_move, "observe", None)
+    if observer is not None:
+        observer(("uct", {coords[m]: (n.visits, n.wins / n.visits)
+                          for m, n in root.children.items()}))
+    r, c = coords[choice]
     ###########################################################################
     return r, c
 
