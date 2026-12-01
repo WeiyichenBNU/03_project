@@ -296,37 +296,40 @@ def main(human_color):
     
     ###########################################################################   
     
-    running = human_color in (-1, 1)
+    def mouse_move(_state: tuple, _color: int) -> tuple[int, int] | None:
+        nonlocal running
+        event = pg.event.wait()
+        running = event.type != pg.QUIT
+        if event.type == pg.MOUSEBUTTONDOWN:
+            x, y = event.pos
+            return round((y - PAD_y) / SEP_y), round((x - PAD_x) / SEP_x)
+        return None
+
+    players = {1: best_move, -1: best_move, human_color: mouse_move}
     color = 1
-    while running:
-        if congratulated:
+    winning_line = None
+    while running and human_color in (-1, 1):
+        if gameover:
+            if not congratulated:
+                winner = 0
+                for row, col in winning_line[(winning_line >= 0).all(axis=1)]:
+                    winner = board[row, col]
+                    draw_stone(surface, row, col, winner, highlight=True)
+                print_result(surface, winner)
+                congratulated = True
             running = pg.event.wait().type != pg.QUIT
             continue
-        if color == human_color:
-            event = pg.event.wait()
-            running = event.type != pg.QUIT
-            if event.type != pg.MOUSEBUTTONDOWN:
-                continue
-            x, y = event.pos
-            move = round((y - PAD_y) / SEP_y), round((x - PAD_x) / SEP_x)
-            if move not in zip(*np.nonzero(board == 0)):
-                continue
-        else:
-            move = best_move(state, color)
 
+        move = players[color](state, color)
+        if move not in zip(*np.nonzero(board == 0)):
+            continue
         if previous_move is not None:
             draw_stone(surface, *previous_move, board[previous_move])
         board[move] = color
         draw_stone(surface, *move, color, highlight=True)
         previous_move = move
         gameover, winning_line = check_result(state)
-        if gameover:
-            winner = 0
-            for row, col in winning_line[winning_line[:, 0] >= 0]:
-                winner = board[row, col]
-                draw_stone(surface, row, col, winner, highlight=True)
-            print_result(surface, winner)
-            congratulated = True
+        pg.event.clear(pg.MOUSEBUTTONDOWN)  # Pending clicks belong to the ending turn.
         color = -color
                 
     ###########################################################################
