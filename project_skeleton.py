@@ -139,7 +139,8 @@ def best_move(state, color):
             self.own = own
             self.other = other
             self.turn = turn
-            self.untried = moves.copy()
+            self.won = wins(other)
+            self.untried = [] if self.won else moves.copy()
             np.random.shuffle(self.untried)
             self.children = {}
             self.visits = 0
@@ -161,7 +162,7 @@ def best_move(state, color):
 
         def simulate(self):
             own, other, turn = self.own, self.other, self.turn
-            remaining = self.untried + list(self.children)
+            remaining = self.untried.copy()
             np.random.shuffle(remaining)
             for move in remaining:
                 own |= move
@@ -173,28 +174,41 @@ def best_move(state, color):
         def iterate(self):
             node = self
             path = [node]
-            while not wins(node.other) and not node.untried and node.children:
+            while not node.untried and node.children:
                 node = node.select()
                 path.append(node)
-            if not wins(node.other) and node.untried:
+            if node.untried:
                 node = node.expand()
                 path.append(node)
-            winner = -node.turn if wins(node.other) else node.simulate()
+            winner = -node.turn if node.won else node.simulate()
             for ancestor in path:
                 ancestor.visits += 1
                 ancestor.wins += winner == -ancestor.turn
 
+        def tactic(self):
+            for move in self.untried:
+                if wins(self.own | move):
+                    return "win", move
+            threats = [m for m in self.untried if wins(self.other | m)]
+            if len(threats) == 1:
+                return "block", threats[0]
+            return None
+
+        def search(self):
+            while True:
+                self.iterate()
+                if time.perf_counter() >= deadline:
+                    break
+            return "uct", max(self.children, key=lambda m: self.children[m].visits)
+
     coords = {1 << (int(r) * stride + int(c)): (int(r), int(c))
               for r, c in np.argwhere(board == 0)}
     root = Node(bits(board == color), bits(board == -color), color, list(coords))
-    while True:
-        root.iterate()
-        if time.perf_counter() >= deadline:
-            break
-    choice = max(root.children, key=lambda move: root.children[move].visits)
+    tactic = root.tactic() if getattr(best_move, "tactics", True) else None
+    decision, choice = tactic or root.search()
     observer = getattr(best_move, "observe", None)
     if observer is not None:
-        observer(("uct", {coords[m]: (n.visits, n.wins / n.visits)
+        observer((decision, {coords[m]: (n.visits, n.wins / n.visits)
                           for m, n in root.children.items()}))
     r, c = coords[choice]
     ###########################################################################
