@@ -296,33 +296,38 @@ def main(human_color):
     
     ###########################################################################   
     
-    # Using the sample below, you will see a game window pop out,
-    # then you can click in it to place black stones and see
-    # the computer place white (and highlighted) stones at random positions.
-    
-    while running:                   # this double loop handles
-        for event in pg.event.get(): # all events you initiate
-            
-            if event.type == pg.QUIT: # detects whether you
-                running = False       # try to close the window
-            
-            if (event.type == pg.MOUSEBUTTONDOWN # detects whether you
-                                                 # click in the window                   
-                and not gameover): # and allows the board to change
-                                   # only before the game ends, i.e.
-                                   # the window is locked after it
+    running = human_color in (-1, 1)
+    color = 1
+    while running:
+        if congratulated:
+            running = pg.event.wait().type != pg.QUIT
+            continue
+        if color == human_color:
+            event = pg.event.wait()
+            running = event.type != pg.QUIT
+            if event.type != pg.MOUSEBUTTONDOWN:
+                continue
+            x, y = event.pos
+            move = round((y - PAD_y) / SEP_y), round((x - PAD_x) / SEP_x)
+            if move not in zip(*np.nonzero(board == 0)):
+                continue
+        else:
+            move = best_move(state, color)
 
-                x, y = event.pos # the position at which you click
-                                 # (0, 0) is the top left corner of the window
-                
-                r = round( (y-PAD_y) / SEP_y )
-                c = round( (x-PAD_x) / SEP_x )
-                draw_stone(surface, r, c, +1, highlight=False)
-                
-                r, c = best_move(state, -1)
-                draw_stone(surface, r, c, -1, highlight=True)
-                
-    # You can remove this sample.
+        if previous_move is not None:
+            draw_stone(surface, *previous_move, board[previous_move])
+        board[move] = color
+        draw_stone(surface, *move, color, highlight=True)
+        previous_move = move
+        gameover, winning_line = check_result(state)
+        if gameover:
+            winner = 0
+            for row, col in winning_line[winning_line[:, 0] >= 0]:
+                winner = board[row, col]
+                draw_stone(surface, row, col, winner, highlight=True)
+            print_result(surface, winner)
+            congratulated = True
+        color = -color
                 
     ###########################################################################
     
