@@ -131,10 +131,29 @@ def check_result(state):
         You can write between the two rows of #.
     """
     ###########################################################################
-    
-    
-    
-    
+    board, edgeH, edgeV = state
+    # An empty border ends a run without wrapping to the other side.
+    cells = np.pad(board, 1)
+    stones = np.argwhere(cells)
+
+    def connected(row, col, dr, dc, edges):
+        same_color = cells[row, col] == cells[row + dr, col + dc]
+        return same_color and (edges is None or edges[row - 1, col - 1])
+
+    directions = ((0, 1, edgeH), (1, 0, edgeV), (1, 1, None), (1, -1, None))
+    for dr, dc, edges in directions:
+        for row, col in stones:
+            if connected(row - dr, col - dc, dr, dc, edges):
+                continue
+            line = [(row, col)]
+            while connected(row, col, dr, dc, edges):
+                row += dr
+                col += dc
+                line.append((row, col))
+            if len(line) == 5:
+                return True, np.array(line) - 1
+    if board.all():
+        return True, np.full((5, 2), -1)
     ###########################################################################
     return False, np.ones((5, 2)) * -1
 
