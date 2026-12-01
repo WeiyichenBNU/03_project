@@ -10,6 +10,9 @@
 project/
 ├── project_skeleton.py         课程入口、裁判、MCTS 和 Pygame 对局
 ├── README.md                   运行方式、目录导航、当前进度
+├── .python-version             uv 管理的开发解释器版本
+├── pyproject.toml              Python 版本范围、依赖分组和 Ruff 规范
+├── uv.lock                     运行与开发依赖的锁定版本
 ├── GLOSSARY.md                 恰五棋局中已经约定的术语
 ├── docs/
 │   └── architecture.md         本规划
@@ -19,7 +22,7 @@ project/
 │   └── replay.py               读取棋谱，按实走次序重建和核对局面
 ├── tests/
 │   ├── test_rules.py           官方图 6 和会改变胜负的规则反例
-│   ├── test_submission.py      在独立目录直接导入单文件，调用棋手
+│   ├── test_submission.py      提交文件的导入约束与竞赛单文件入口
 │   └── test_gui.py             用鼠标事件让人执黑、执白各走到终局
 └── games/
     └── first-match.json        保留用于第一次复盘的真实对局
