@@ -1,4 +1,6 @@
 import unittest
+from itertools import count
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -11,6 +13,14 @@ class PlayerTests(unittest.TestCase):
         random_state = np.random.get_state()
         self.addCleanup(np.random.set_state, random_state)
         np.random.seed(5002)
+        # One simulated millisecond per clock reading, for repeatable UCT decisions.
+        clock = count(1000)
+        self.enterContext(
+            patch.object(
+                game, "time", SimpleNamespace(perf_counter=lambda: next(clock) / 1000)
+            )
+        )
+        self.enterContext(patch.object(game.best_move, "budget", 0.032, create=True))
 
     def test_only_legal_move_on_an_unfamiliar_rectangle(self) -> None:
         board = np.array([[1, -1, 1], [-1, 1, 0]])
@@ -46,10 +56,7 @@ class PlayerTests(unittest.TestCase):
         board[1, 2:6] = -1
         horizontal[1, 1] = False
         observations = []
-        with (
-            patch.object(game.best_move, "observe", observations.append, create=True),
-            patch.object(game.best_move, "tactics", True, create=True),
-        ):
+        with patch.object(game.best_move, "observe", observations.append, create=True):
             for side, point in ((1, (0, 4)), (-1, (1, 6))):
                 self.assertEqual(game.best_move(state, side), point)
                 self.assertEqual(observations.pop(), ("win", {}))

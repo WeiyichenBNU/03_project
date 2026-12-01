@@ -110,20 +110,20 @@ def best_move(state, color):
     deadline = time.perf_counter() + getattr(best_move, "budget", 0.20)
     stride = board.shape[1] + 1
 
-    def bits(array):
+    def bits(array: np.ndarray) -> int:
         # One extra zero column separates successive rows in all four directions.
-        padded = np.pad(array, ((0, 0), (0, 1)))
+        padded = np.zeros((len(array), stride), dtype=bool)
+        padded[:, :array.shape[1]] = array
         packed = np.packbits(padded, bitorder="little")
         return int.from_bytes(packed.tobytes(), "little")
 
-    directions = (
-        (1, bits(np.pad(horizontal, ((0, 0), (0, 1))))),
-        (stride, bits(np.pad(vertical, ((0, 1), (0, 0))))),
-        (stride - 1, -1),
-        (stride + 1, -1),
-    )
+    across = 1, bits(horizontal)
+    down = stride, bits(vertical)
+    down_left = stride - 1, -1
+    down_right = stride + 1, -1
+    directions = across, down, down_left, down_right
 
-    def wins(stones):
+    def wins(stones: int) -> bool:
         for shift, edges in directions:
             starts = stones
             for _ in range(4):
@@ -135,7 +135,7 @@ def best_move(state, color):
         return False
 
     class Node:
-        def __init__(self, own, other, turn, moves):
+        def __init__(self, own: int, other: int, turn: int, moves: list[int]) -> None:
             self.own = own
             self.other = other
             self.turn = turn
@@ -146,7 +146,7 @@ def best_move(state, color):
             self.visits = 0
             self.wins = 0
 
-        def expand(self):
+        def expand(self) -> "Node":
             move = self.untried.pop()
             played = self.own | move
             remaining = self.untried + list(self.children)
@@ -154,13 +154,13 @@ def best_move(state, color):
             self.children[move] = child
             return child
 
-        def select(self):
+        def select(self) -> "Node":
             exploration = 2 * np.log(self.visits)
-            def score(child):
+            def score(child: "Node") -> float:
                 return child.wins / child.visits + np.sqrt(exploration / child.visits)
             return max(self.children.values(), key=score)
 
-        def simulate(self):
+        def simulate(self) -> int:
             own, other, turn = self.own, self.other, self.turn
             remaining = self.untried.copy()
             np.random.shuffle(remaining)
@@ -171,7 +171,7 @@ def best_move(state, color):
                 own, other, turn = other, own, -turn
             return -1  # The tournament awards a full-board draw to White.
 
-        def iterate(self):
+        def iterate(self) -> None:
             node = self
             path = [node]
             while not node.untried and node.children:
@@ -185,7 +185,7 @@ def best_move(state, color):
                 ancestor.visits += 1
                 ancestor.wins += winner == -ancestor.turn
 
-        def tactic(self):
+        def tactic(self) -> tuple[str, int] | None:
             for move in self.untried:
                 if wins(self.own | move):
                     return "win", move
@@ -194,15 +194,15 @@ def best_move(state, color):
                 return "block", threats[0]
             return None
 
-        def search(self):
+        def search(self) -> tuple[str, int]:
             while True:
                 self.iterate()
                 if time.perf_counter() >= deadline:
                     break
             return "uct", max(self.children, key=lambda m: self.children[m].visits)
 
-    coords = {1 << (int(r) * stride + int(c)): (int(r), int(c))
-              for r, c in np.argwhere(board == 0)}
+    empty_points = np.argwhere(board == 0)
+    coords = {1 << (int(r) * stride + int(c)): (int(r), int(c)) for r, c in empty_points}
     root = Node(bits(board == color), bits(board == -color), color, list(coords))
     tactic = root.tactic() if getattr(best_move, "tactics", True) else None
     decision, choice = tactic or root.search()
@@ -237,7 +237,7 @@ def check_result(state):
     cells = np.pad(board, 1)
     stones = np.argwhere(cells)
 
-    def connected(row, col, dr, dc, edges):
+    def connected(row: int, col: int, dr: int, dc: int, edges: np.ndarray | None) -> bool:
         same_color = cells[row, col] == cells[row + dr, col + dc]
         return same_color and (edges is None or edges[row - 1, col - 1])
 
