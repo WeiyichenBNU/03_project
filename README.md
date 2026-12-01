@@ -4,9 +4,20 @@
 
 提交单个 Python 文件，只修改[课程骨架](project_skeleton.py)中的 `main`、`best_move` 和 `check_result`。策略须使用 MCTS，每手预算至多 5 秒。允许的库为 Pygame、NumPy 和 time。
 
-当前代码是课程骨架。下一步做一个能下完整局、能回放的最小 MCTS。先用反例检查断边、恰五和白方计分，再从开发盘里复盘一局败棋，查清更好的应手有没有进入候选、进入后为什么没被选中。
+默认棋手先走能立即成五的一手，或堵住对手唯一的胜点，其余局面交给 UCT。纯 UCT 和战术版都从全盘空点扩展，在同一张边图上模拟。人类执黑、执白均可在 Pygame 窗口下完整局。[实现与接口](docs/architecture.md)
 
-第一版的目录、模块职责、依赖方向和验收顺序见[仓库架构规划](docs/architecture.md)。
+## 运行与回放
+
+```bash
+uv sync --locked
+uv run --locked python project_skeleton.py
+uv run --locked python -c 'from project_skeleton import main; main(-1)'
+uv run --locked python -m dev.arena replay games/first-match.json
+```
+
+第一条窗口命令人执黑，第二条人执白。首盘使用种子 5002，每手 0.20 秒。黑方纯 UCT 第 45 手斜向成五。白方在第 42 手已经搜索过占住黑方造双位置的着法，棋谱保存了该手每个已展开候选的访问数和回报。[原始棋谱](games/first-match.json) · [逐手分析与测试记录](docs/first-match.md)
+
+另打一盘可用 `uv run --locked python -m dev.arena play games/trial.json --seed 5003 --budget 0.20`。选择一个新的输出文件名，工具会在写入前重放整局。
 
 ## 开发环境
 
@@ -19,7 +30,9 @@ uv run --locked ruff format --check .
 uv run --locked python -m unittest discover -s tests -v
 ```
 
-运行课程窗口用 `uv run --locked python project_skeleton.py`。日常命令统一加 `--locked`，依赖声明与锁文件不匹配时会直接报错。修改依赖用 `uv add`、`uv add --dev` 或 `uv remove`，同时提交 [pyproject.toml](pyproject.toml) 和锁文件。NumPy 与 Pygame 是运行依赖，Ruff 属于开发组，测试使用 Python 标准库 unittest。[uv 锁定与同步](https://docs.astral.sh/uv/concepts/projects/sync/)
+三项质量检查用 `uv run --locked python tools/quality.py`。它在临时副本里用 Crapper、Dryer 和 Mutator 检查提交文件、对局器和检查脚本，将原始结果写入本地 `.metrics/`。首次安装需要下载锁定的工具和 Python 语法解析器。脚本对课程保护代码也执行严格门槛，当前一个等价变异使它返回 1。[质量检查结果](docs/first-match.md#质量检查)
+
+日常命令统一使用 `--locked`。修改依赖用 `uv add`、`uv add --dev` 或 `uv remove`，同时提交 [pyproject.toml](pyproject.toml) 和锁文件。[uv 锁定与同步](https://docs.astral.sh/uv/concepts/projects/sync/)
 
 ## Python 代码约定
 
