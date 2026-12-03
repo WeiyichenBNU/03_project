@@ -5,7 +5,7 @@ from itertools import combinations
 
 import numpy as np
 
-import project_skeleton as game
+import gomoku as game
 from dev.arena import Point, State, initial_state, place
 
 CROSSING = (8, 6)

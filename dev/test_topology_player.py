@@ -7,7 +7,7 @@ from unittest.mock import patch
 import numpy as np
 
 from dev.topology_player import make_player
-from project_skeleton import best_move
+from gomoku import best_move
 
 
 class TopologyPlayerTests(TestCase):
