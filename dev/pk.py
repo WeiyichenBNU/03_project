@@ -30,6 +30,7 @@ ALLOWED_IMPORTS = {"pygame", "numpy", "time"}
 DEFAULT_NAMES = ("yPeng", "zhZhang", "kWang")
 SEED_A = 7101
 SEED_B = 7102
+FORMAL_SEEDS = (42, 5002, 2026, 31, 51, 79)
 
 State = tuple[np.ndarray, np.ndarray, np.ndarray]
 Judge = Callable[[State], tuple[bool, np.ndarray]]
@@ -415,6 +416,126 @@ def write_markdown(summary: dict, path: Path) -> None:
     path.write_text("\n".join(lines) + "\n")
 
 
+def run_formal(paths: list[Path], out_dir: Path, seeds: list[int]) -> dict:
+    """Run a formal-style six-game round robin: one 2-round match per pair."""
+    if len(paths) != 3:
+        raise SystemExit("formal6 needs exactly three candidates")
+    if len(seeds) != 6:
+        raise SystemExit("formal6 needs exactly six seeds")
+    reports = [precheck(path) for path in paths]
+    print_reports(reports)
+    broken = [report["name"] for report in reports if not report["runnable"]]
+    if broken:
+        raise SystemExit(f"Not runnable: {', '.join(broken)}")
+    for report in reports:
+        if not report["adoptable"]:
+            print(f"warning: {report['name']} may compete but is not adoptable as-is")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    games_dir = out_dir / "games"
+    games_dir.mkdir(exist_ok=True)
+    matches = []
+    seed_map = []
+    seed_pairs = list(zip(seeds[::2], seeds[1::2]))
+    for (a, b), (seed_a, seed_b) in zip(combinations(paths, 2), seed_pairs):
+        matches.append(run_pair(a, b, games_dir, seed_a, seed_b))
+        seed_map.append({"a": a.stem, "b": b.stem, "seed_a": seed_a, "seed_b": seed_b})
+    stats = {
+        path.stem: {
+            "points": 0.0,
+            "match_wins": 0,
+            "match_draws": 0,
+            "game_wins": 0,
+            "game_draws": 0,
+            "seconds": 0.0,
+        }
+        for path in paths
+    }
+    for match in matches:
+        for name in (match["a"], match["b"]):
+            if name == match["a"]:
+                stats[name]["seconds"] += match["a_seconds"]
+            else:
+                stats[name]["seconds"] += match["b_seconds"]
+        if match["winner"] is None:
+            for name in (match["a"], match["b"]):
+                stats[name]["points"] += 0.5
+                stats[name]["match_draws"] += 1
+        else:
+            stats[match["winner"]]["points"] += 1
+            stats[match["winner"]]["match_wins"] += 1
+        for game in match["games"]:
+            if game.get("winner"):
+                stats[game["winner"]]["game_wins"] += 1
+            if game.get("draw"):
+                stats[game["winner"]]["game_draws"] += 1
+    ranking_names = sorted(
+        stats,
+        key=lambda name: (-stats[name]["points"], stats[name]["seconds"], name),
+    )
+    summary = {
+        "generated": datetime.now().isoformat(timespec="seconds"),
+        "format": "formal6",
+        "seeds": seeds,
+        "seed_map": seed_map,
+        "rounds": 1,
+        "candidates": [
+            {
+                "name": report["name"],
+                "path": report["path"],
+                "sha256": report["sha256"],
+                "protected": report.get("protected"),
+                "imports_ok": report.get("imports_ok"),
+                "runnable": report["runnable"],
+                "adoptable": report["adoptable"],
+            }
+            for report in reports
+        ],
+        "matches": matches,
+        "ranking": [
+            {"rank": rank, "name": name, **stats[name]}
+            for rank, name in enumerate(ranking_names, start=1)
+        ],
+    }
+    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    write_formal_markdown(summary, out_dir / "summary.md")
+    return summary
+
+
+def write_formal_markdown(summary: dict, path: Path) -> None:
+    """Write a compact human-readable summary for the formal six games."""
+    lines = [
+        "# Candidate PK — formal six games",
+        "",
+        f"Generated: {summary['generated']}",
+        f"Seeds: {', '.join(map(str, summary['seeds']))}",
+        "",
+        "Format: one two-round match per pair, colours swapped between games, "
+        "each game a different seed.",
+        "",
+        "Draws are scored as white wins; game wins include draws.",
+        "",
+        "| rank | candidate | points | match wins | game wins | draws | seconds | adoptable |",
+        "| ---: | --- | ---: | ---: | ---: | ---: | ---: | --- |",
+    ]
+    adoptable = {item["name"]: item["adoptable"] for item in summary["candidates"]}
+    for row in summary["ranking"]:
+        lines.append(
+            f"| {row['rank']} | {row['name']} | {row['points']:g} | "
+            f"{row['match_wins']} | {row['game_wins']} | {row['game_draws']} | "
+            f"{row['seconds']:.1f} | "
+            f"{'yes' if adoptable[row['name']] else 'no'} |"
+        )
+    lines.extend(["", "## Matches", ""])
+    for match in summary["matches"]:
+        lines.append(
+            f"- [{match['seed_a']}/{match['seed_b']}] {match['a']} vs {match['b']}: "
+            f"{match['a_wins']}-{match['b_wins']} games ({match['draws']} draws), "
+            f"winner {match['winner'] or 'draw'}, "
+            f"{match['a_seconds']:.1f}s vs {match['b_seconds']:.1f}s"
+        )
+    path.write_text("\n".join(lines) + "\n")
+
+
 def main() -> None:
     """Parse arguments and dispatch precheck or run."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -422,6 +543,10 @@ def main() -> None:
     pre = sub.add_parser("precheck", help="validate candidate files")
     pre.add_argument("paths", nargs="*", type=Path)
     pre.add_argument("--json", action="store_true", help="print JSON")
+    formal = sub.add_parser("formal6", help="run six games as formal matches")
+    formal.add_argument("paths", nargs="*", type=Path)
+    formal.add_argument("--out", type=Path, default=None)
+    formal.add_argument("--seeds", nargs="+", type=int, default=list(FORMAL_SEEDS))
     run = sub.add_parser("run", help="run the round robin")
     run.add_argument("paths", nargs="*", type=Path)
     run.add_argument("--out", type=Path, default=None)
@@ -446,6 +571,21 @@ def main() -> None:
         else:
             print_reports(reports)
         return
+    if args.command == "formal6":
+        if len(args.seeds) != 6:
+            parser.error("formal6 needs exactly six seeds")
+        out_dir = (
+            args.out
+            or ROOT
+            / "candidates"
+            / "results"
+            / datetime.now().strftime("%Y-%m-%d")
+            / "formal6"
+        )
+        summary = run_formal(paths, out_dir, list(args.seeds))
+        print(json.dumps(summary["ranking"], indent=2))
+        return
+
     out_dir = args.out or ROOT / "candidates" / "results" / datetime.now().strftime(
         "%Y-%m-%d"
     )
