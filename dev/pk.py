@@ -228,6 +228,14 @@ def side_seconds(match: dict, color: int) -> float:
     )
 
 
+def max_seconds(match: dict, color: int) -> float:
+    """Return the slowest single move of one side, for the budget check."""
+    moves = (
+        float(move["seconds"]) for move in match["moves"] if move["color"] == color
+    )
+    return max(moves, default=0.0)
+
+
 def run_game(black: Path, white: Path, seed: int, out_dir: Path) -> dict:
     """Record and replay one game, returning a compact result."""
     label = f"{black.stem}-black-vs-{white.stem}-white-s{seed}"
@@ -238,6 +246,10 @@ def run_game(black: Path, white: Path, seed: int, out_dir: Path) -> dict:
         path.write_text(json.dumps(match, separators=(",", ":")) + "\n")
         board_winner = match["result"]["board_winner"]
         winner = black.stem if board_winner == 1 else white.stem
+        black_max = max_seconds(match, 1)
+        white_max = max_seconds(match, -1)
+        if max(black_max, white_max) > 5.0:
+            print(f"warning: move over the 5 s course limit in {label}")
         return {
             "file": relative(path),
             "seed": seed,
@@ -248,6 +260,10 @@ def run_game(black: Path, white: Path, seed: int, out_dir: Path) -> dict:
             "seconds": {
                 black.stem: round(side_seconds(match, 1), 3),
                 white.stem: round(side_seconds(match, -1), 3),
+            },
+            "max_seconds": {
+                black.stem: round(black_max, 3),
+                white.stem: round(white_max, 3),
             },
         }
     except Exception as exc:
