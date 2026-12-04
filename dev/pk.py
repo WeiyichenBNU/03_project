@@ -400,6 +400,14 @@ def run_pk(
     return summary
 
 
+def ensure_fresh_out(out_dir: Path, force: bool) -> None:
+    """Refuse to overwrite an existing results directory."""
+    if not force and out_dir.exists() and any(out_dir.iterdir()):
+        raise SystemExit(
+            f"Refusing to overwrite existing results: {out_dir} (use --force)"
+        )
+
+
 def write_markdown(summary: dict, path: Path) -> None:
     """Write a compact human-readable summary."""
     lines = [
@@ -577,6 +585,11 @@ def main() -> None:
         default=None,
         help="explicit even seed list, e.g. --seeds 42 5002 2026 31 51 79",
     )
+    run.add_argument(
+        "--force",
+        action="store_true",
+        help="allow writing into an existing results directory",
+    )
     args = parser.parse_args()
     paths = [resolve_path(path) for path in (args.paths or default_paths())]
     if not paths:
@@ -606,6 +619,7 @@ def main() -> None:
     out_dir = args.out or ROOT / "candidates" / "results" / datetime.now().strftime(
         "%Y-%m-%d"
     )
+    ensure_fresh_out(out_dir, args.force)
     seed_pairs = None
     if args.seeds is not None:
         if len(args.seeds) % 2:
