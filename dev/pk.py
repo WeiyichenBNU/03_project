@@ -184,6 +184,7 @@ def precheck(path: Path) -> dict:
         and report.get("main")
         and report.get("check_win") is True
         and report.get("check_four") is False
+        and report.get("check_six") is False
     )
     return report
 
@@ -227,6 +228,14 @@ def side_seconds(match: dict, color: int) -> float:
     )
 
 
+def max_seconds(match: dict, color: int) -> float:
+    """Return the slowest single move of one side, for the budget check."""
+    moves = (
+        float(move["seconds"]) for move in match["moves"] if move["color"] == color
+    )
+    return max(moves, default=0.0)
+
+
 def run_game(black: Path, white: Path, seed: int, out_dir: Path) -> dict:
     """Record and replay one game, returning a compact result."""
     label = f"{black.stem}-black-vs-{white.stem}-white-s{seed}"
@@ -237,6 +246,10 @@ def run_game(black: Path, white: Path, seed: int, out_dir: Path) -> dict:
         path.write_text(json.dumps(match, separators=(",", ":")) + "\n")
         board_winner = match["result"]["board_winner"]
         winner = black.stem if board_winner == 1 else white.stem
+        black_max = max_seconds(match, 1)
+        white_max = max_seconds(match, -1)
+        if max(black_max, white_max) > 5.0:
+            print(f"warning: move over the 5 s course limit in {label}")
         return {
             "file": relative(path),
             "seed": seed,
@@ -247,6 +260,10 @@ def run_game(black: Path, white: Path, seed: int, out_dir: Path) -> dict:
             "seconds": {
                 black.stem: round(side_seconds(match, 1), 3),
                 white.stem: round(side_seconds(match, -1), 3),
+            },
+            "max_seconds": {
+                black.stem: round(black_max, 3),
+                white.stem: round(white_max, 3),
             },
         }
     except Exception as exc:
@@ -381,6 +398,14 @@ def run_pk(
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     write_markdown(summary, out_dir / "summary.md")
     return summary
+
+
+def ensure_fresh_out(out_dir: Path, force: bool) -> None:
+    """Refuse to overwrite an existing results directory."""
+    if not force and out_dir.exists() and any(out_dir.iterdir()):
+        raise SystemExit(
+            f"Refusing to overwrite existing results: {out_dir} (use --force)"
+        )
 
 
 def write_markdown(summary: dict, path: Path) -> None:
@@ -560,6 +585,11 @@ def main() -> None:
         default=None,
         help="explicit even seed list, e.g. --seeds 42 5002 2026 31 51 79",
     )
+    run.add_argument(
+        "--force",
+        action="store_true",
+        help="allow writing into an existing results directory",
+    )
     args = parser.parse_args()
     paths = [resolve_path(path) for path in (args.paths or default_paths())]
     if not paths:
@@ -589,6 +619,7 @@ def main() -> None:
     out_dir = args.out or ROOT / "candidates" / "results" / datetime.now().strftime(
         "%Y-%m-%d"
     )
+    ensure_fresh_out(out_dir, args.force)
     seed_pairs = None
     if args.seeds is not None:
         if len(args.seeds) % 2:
