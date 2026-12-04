@@ -184,6 +184,7 @@ def precheck(path: Path) -> dict:
         and report.get("main")
         and report.get("check_win") is True
         and report.get("check_four") is False
+        and report.get("check_six") is False
     )
     return report
 
